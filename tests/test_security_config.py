@@ -197,7 +197,7 @@ def test_main_fails_on_stale_entries(tmp_path):
     scan = tmp_path / "scan.ndjson"
     scan.write_text(json.dumps({"path": "/s/x", "rules": []}) + "\n")
     rc = gate.main(["yara", "--input", str(scan), "--root", "/s",
-                    "--known", str(known)])
+                    "--scanned", "1", "--known", str(known)])
     assert rc == 1
 
 
@@ -224,16 +224,26 @@ def test_clamav_without_summary_fails(tmp_path):
     assert rc == 1
 
 
-def test_parse_yara_counts_files_and_relativizes_paths(tmp_path):
+def test_parse_yara_relativizes_paths(tmp_path):
     ndjson = tmp_path / "scan.ndjson"
     ndjson.write_text("\n".join([
         json.dumps({"path": "/tmp/scan/source/a.md",
                     "rules": [{"identifier": "R1"}]}),
         json.dumps({"path": "/tmp/scan/source/b.md", "rules": []}),
     ]) + "\n")
-    findings, scanned = gate.parse_yara(str(ndjson), "/tmp/scan")
-    assert scanned == 2
+    findings = gate.parse_yara(str(ndjson), "/tmp/scan")
     assert findings == [gate.Finding("yara-x", "R1", "source/a.md")]
+
+
+def test_the_yara_report_says_how_many_files_were_scanned(tmp_path):
+    known, scan, report = (tmp_path / n for n in ("known.toml", "s.ndjson", "r.md"))
+    known.write_text("")
+    scan.write_text("")
+    rc = gate.main(["yara", "--input", str(scan), "--root", "/s",
+                    "--scanned", "1234", "--known", str(known),
+                    "--report", str(report)])
+    assert rc == 0
+    assert "| Files scanned | 1,234 |" in report.read_text()
 
 
 def _sarif(results, invocations=None):
