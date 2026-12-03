@@ -8,7 +8,7 @@ both exit 1.
 
     security_gate.py sarif  --tool codeql --input x.sarif --sarif-out y.sarif
     security_gate.py sarif  --tool semgrep --input x.sarif --sarif-out y.sarif
-    security_gate.py yara   --input scan.ndjson --root DIR
+    security_gate.py yara   --input matches.ndjson --root DIR --scanned N
     security_gate.py clamav --input clamscan.log --root DIR
 
 Common options: --known FILE, --report FILE (Markdown, appended),
@@ -134,19 +134,19 @@ def parse_sarif(path: str, tool: str) -> list:
     return findings
 
 
-def parse_yara(path: str, root: str) -> tuple:
-    """Return (findings, files scanned) from `yr scan -o ndjson`."""
-    findings, scanned = [], 0
+def parse_yara(path: str, root: str) -> list:
+    """The findings in `yr scan -o ndjson`, which names only files with
+    matches; yara_check.py counts the files scanned."""
+    findings = []
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             if not line.strip():
                 continue
             record = json.loads(line)
-            scanned += 1
             for rule in record.get("rules", []):
                 findings.append(Finding("yara-x", rule["identifier"],
                                         _relative(record["path"], root)))
-    return findings, scanned
+    return findings
 
 
 def parse_clamav(path: str, root: str) -> tuple:
@@ -245,6 +245,8 @@ def main(argv=None) -> int:
     parser.add_argument("--input", required=True)
     parser.add_argument("--root", default="",
                         help="scan root, stripped from reported paths")
+    parser.add_argument("--scanned", type=int,
+                        help="how many files YARA-X scanned")
     parser.add_argument("--sarif-out",
                         help="write the SARIF minus accepted results here")
     parser.add_argument("--known", default=DEFAULT_KNOWN)
@@ -261,7 +263,9 @@ def main(argv=None) -> int:
         findings = parse_sarif(args.input, tool)
     elif args.format == "yara":
         tool = "yara-x"
-        findings, scanned = parse_yara(args.input, args.root)
+        if args.scanned is None:
+            parser.error("yara needs --scanned")
+        findings, scanned = parse_yara(args.input, args.root), args.scanned
     else:
         tool = "clamav"
         findings, scanned = parse_clamav(args.input, args.root)
